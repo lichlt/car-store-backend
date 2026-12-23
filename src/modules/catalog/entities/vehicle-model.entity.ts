@@ -1,3 +1,4 @@
+import { ApiPropertyOptional } from "@nestjs/swagger";
 import {
   Column,
   CreateDateColumn,
@@ -21,6 +22,7 @@ export class VehicleModel {
 
   @ManyToOne(() => Brand, { nullable: false })
   @JoinColumn({ name: 'brand_id' })
+  @ApiPropertyOptional({ type: () => Brand })
   brand: Relation<Brand>;
 
   /** Populated from the join column — available without loading the relation. */

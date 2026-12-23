@@ -1,3 +1,4 @@
+import { ApiPropertyOptional } from "@nestjs/swagger";
 import {
   Column,
   CreateDateColumn,
@@ -16,6 +17,7 @@ export class CarImage {
 
   @ManyToOne(() => Car, (car) => car.images, { onDelete: "CASCADE" })
   @JoinColumn({ name: "car_id" })
+  @ApiPropertyOptional({ type: () => Car })
   car: Relation<Car>;
 
   @Column({ name: "public_id" })

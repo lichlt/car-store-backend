@@ -1,3 +1,4 @@
+import { Permission } from "../../common/constants/permissions.constants";
 import {
   Body,
   Controller,
@@ -24,9 +25,9 @@ export class ReportsController {
 
   @Post()
   @HttpCode(HttpStatus.ACCEPTED)
-  @RequirePermissions('reports.export')
+  @RequirePermissions(Permission.REPORTS_EXPORT)
   @ApiOperation({ summary: 'Queue an asynchronous report export job (returns 202 Accepted)' })
-  @ApiResponse({ status: 202, description: 'Report generation job accepted' })
+  @ApiResponse({ status: 202, type: ReportJob, description: 'Report generation job accepted' })
   createJob(
     @Body() dto: CreateReportDto,
     @CurrentUser() actor: RequestUser,
@@ -35,7 +36,7 @@ export class ReportsController {
   }
 
   @Get(':id')
-  @RequirePermissions('reports.view')
+  @RequirePermissions(Permission.REPORTS_VIEW)
   @ApiOperation({ summary: 'Check status and retrieve generated file URL of a report job' })
   getJob(
     @Param('id', ParseUUIDPipe) id: string,

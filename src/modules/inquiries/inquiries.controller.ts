@@ -1,3 +1,5 @@
+import { ApiPage } from "../../common/decorators/api-page.decorator";
+import { Permission } from "../../common/constants/permissions.constants";
 import {
   Body,
   Controller,
@@ -53,21 +55,22 @@ export class InquiriesController {
   constructor(private readonly inquiriesService: InquiriesService) {}
 
   @Get()
-  @RequirePermissions('inquiries.view')
+  @RequirePermissions(Permission.INQUIRIES_VIEW)
   @ApiOperation({ summary: 'List customer inquiries with filters and pagination' })
+  @ApiPage(Inquiry)
   findAll(@Query() dto: ListInquiriesDto): Promise<PaginatedResult<Inquiry>> {
     return this.inquiriesService.findAll(dto);
   }
 
   @Get(':id')
-  @RequirePermissions('inquiries.view')
+  @RequirePermissions(Permission.INQUIRIES_VIEW)
   @ApiOperation({ summary: 'Get a single customer inquiry by UUID' })
   findOne(@Param('id', ParseUUIDPipe) id: string): Promise<Inquiry> {
     return this.inquiriesService.findById(id);
   }
 
   @Patch(':id/status')
-  @RequirePermissions('inquiries.update')
+  @RequirePermissions(Permission.INQUIRIES_UPDATE)
   @ApiOperation({ summary: 'Update status of an inquiry' })
   updateStatus(
     @Param('id', ParseUUIDPipe) id: string,
@@ -78,7 +81,7 @@ export class InquiriesController {
   }
 
   @Patch(':id/assignee')
-  @RequirePermissions('inquiries.assign')
+  @RequirePermissions(Permission.INQUIRIES_ASSIGN)
   @ApiOperation({ summary: 'Assign an inquiry to a staff member' })
   assign(
     @Param('id', ParseUUIDPipe) id: string,
@@ -88,7 +91,7 @@ export class InquiriesController {
   }
 
   @Post(':id/notes')
-  @RequirePermissions('inquiries.update')
+  @RequirePermissions(Permission.INQUIRIES_UPDATE)
   @ApiOperation({ summary: 'Add an internal staff note to an inquiry' })
   addNote(
     @Param('id', ParseUUIDPipe) id: string,
@@ -100,7 +103,7 @@ export class InquiriesController {
 
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @RequirePermissions('inquiries.update')
+  @RequirePermissions(Permission.INQUIRIES_UPDATE)
   @ApiOperation({ summary: 'Soft delete an inquiry' })
   async remove(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
     await this.inquiriesService.remove(id);

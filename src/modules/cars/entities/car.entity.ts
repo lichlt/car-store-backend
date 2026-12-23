@@ -1,3 +1,4 @@
+import { ApiPropertyOptional } from "@nestjs/swagger";
 import {
   Column,
   CreateDateColumn,
@@ -119,15 +120,18 @@ export class Car {
 
   @ManyToOne(() => User, { nullable: true })
   @JoinColumn({ name: "created_by" })
+  @ApiPropertyOptional({ type: () => User, nullable: true })
   createdBy: Relation<User> | null;
 
   @ManyToOne(() => User, { nullable: true })
   @JoinColumn({ name: "updated_by" })
+  @ApiPropertyOptional({ type: () => User, nullable: true })
   updatedBy: Relation<User> | null;
 
   @OneToMany(() => CarImage, (image) => image.car, {
     cascade: ["insert", "update"],
   })
+  @ApiPropertyOptional({ type: () => CarImage, isArray: true })
   images: Relation<CarImage[]>;
 
   @DeleteDateColumn({ name: "deleted_at" })

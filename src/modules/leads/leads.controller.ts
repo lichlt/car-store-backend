@@ -1,3 +1,5 @@
+import { ApiPage } from "../../common/decorators/api-page.decorator";
+import { Permission } from "../../common/constants/permissions.constants";
 import {
   Body,
   Controller,
@@ -54,21 +56,22 @@ export class LeadsController {
   constructor(private readonly leadsService: LeadsService) {}
 
   @Get()
-  @RequirePermissions('leads.view')
+  @RequirePermissions(Permission.LEADS_VIEW)
   @ApiOperation({ summary: 'List leads with filtering, search, and pagination' })
+  @ApiPage(Lead)
   findAll(@Query() dto: ListLeadsDto): Promise<PaginatedResult<Lead>> {
     return this.leadsService.findAll(dto);
   }
 
   @Get(':id')
-  @RequirePermissions('leads.view')
+  @RequirePermissions(Permission.LEADS_VIEW)
   @ApiOperation({ summary: 'Get a single lead by UUID' })
   findOne(@Param('id', ParseUUIDPipe) id: string): Promise<Lead> {
     return this.leadsService.findById(id);
   }
 
   @Patch(':id')
-  @RequirePermissions('leads.update')
+  @RequirePermissions(Permission.LEADS_UPDATE)
   @ApiOperation({ summary: 'Update general lead details' })
   update(
     @Param('id', ParseUUIDPipe) id: string,
@@ -78,7 +81,7 @@ export class LeadsController {
   }
 
   @Patch(':id/status')
-  @RequirePermissions('leads.update')
+  @RequirePermissions(Permission.LEADS_UPDATE)
   @ApiOperation({ summary: 'Update workflow status of a lead' })
   updateStatus(
     @Param('id', ParseUUIDPipe) id: string,
@@ -89,7 +92,7 @@ export class LeadsController {
   }
 
   @Patch(':id/assignee')
-  @RequirePermissions('leads.assign')
+  @RequirePermissions(Permission.LEADS_ASSIGN)
   @ApiOperation({ summary: 'Assign a lead to a staff member' })
   assign(
     @Param('id', ParseUUIDPipe) id: string,
@@ -99,7 +102,7 @@ export class LeadsController {
   }
 
   @Post(':id/notes')
-  @RequirePermissions('leads.update')
+  @RequirePermissions(Permission.LEADS_UPDATE)
   @ApiOperation({ summary: 'Add an internal note to a lead' })
   addNote(
     @Param('id', ParseUUIDPipe) id: string,
@@ -110,7 +113,7 @@ export class LeadsController {
   }
 
   @Post(':id/communications')
-  @RequirePermissions('leads.update')
+  @RequirePermissions(Permission.LEADS_UPDATE)
   @ApiOperation({ summary: 'Record a communication entry for a lead' })
   addCommunication(
     @Param('id', ParseUUIDPipe) id: string,

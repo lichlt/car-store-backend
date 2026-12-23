@@ -52,7 +52,7 @@ export class RecentActivitiesQueryDto {
   limit: number = 10;
 }
 
-export interface DashboardStats {
+export class DashboardStats {
   totalCars: number;
   availableCars: number;
   reservedCars: number;
@@ -61,12 +61,12 @@ export interface DashboardStats {
   openInquiries: number;
 }
 
-export interface InventoryStatusBreakdown {
+export class InventoryStatusBreakdown {
   status: string;
   count: number;
 }
 
-export interface LeadChartPoint {
+export class LeadChartPoint {
   date: string;
   count: number;
 }

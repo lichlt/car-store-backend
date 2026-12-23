@@ -278,3 +278,10 @@ export class UpdateCoverImageDto {
   @IsUUID()
   imageId: string;
 }
+
+export class CarFiltersDto {
+  brands: string[];
+  fuelTypes: string[];
+  transmissions: string[];
+  years: number[];
+}

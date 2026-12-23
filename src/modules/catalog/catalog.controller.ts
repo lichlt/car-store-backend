@@ -1,3 +1,5 @@
+import { ApiPage } from "../../common/decorators/api-page.decorator";
+import { Permission } from "../../common/constants/permissions.constants";
 import {
   Body,
   Controller,
@@ -39,21 +41,22 @@ export class CatalogController {
   // ─── Brands Endpoints ───────────────────────────────────────────────────────
 
   @Get('brands')
-  @RequirePermissions('catalog.view')
+  @RequirePermissions(Permission.CATALOG_VIEW)
   @ApiOperation({ summary: 'List all brands with pagination and filters' })
+  @ApiPage(Brand)
   findBrands(@Query() dto: ListBrandsDto): Promise<PaginatedResult<Brand>> {
     return this.brandsService.findAll(dto);
   }
 
   @Post('brands')
-  @RequirePermissions('catalog.create')
+  @RequirePermissions(Permission.CATALOG_CREATE)
   @ApiOperation({ summary: 'Create a new brand' })
   createBrand(@Body() dto: CreateBrandDto): Promise<Brand> {
     return this.brandsService.create(dto);
   }
 
   @Get('brands/:id')
-  @RequirePermissions('catalog.view')
+  @RequirePermissions(Permission.CATALOG_VIEW)
   @ApiOperation({ summary: 'Get brand by ID' })
   findBrandById(
     @Param('id', ParseUUIDPipe) id: string,
@@ -62,7 +65,7 @@ export class CatalogController {
   }
 
   @Patch('brands/:id')
-  @RequirePermissions('catalog.update')
+  @RequirePermissions(Permission.CATALOG_UPDATE)
   @ApiOperation({ summary: 'Update brand by ID' })
   updateBrand(
     @Param('id', ParseUUIDPipe) id: string,
@@ -73,15 +76,16 @@ export class CatalogController {
 
   @Delete('brands/:id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @RequirePermissions('catalog.delete')
+  @RequirePermissions(Permission.CATALOG_DELETE)
   @ApiOperation({ summary: 'Soft delete brand by ID' })
   removeBrand(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
     return this.brandsService.remove(id);
   }
 
   @Get('brands/:id/models')
-  @RequirePermissions('catalog.view')
+  @RequirePermissions(Permission.CATALOG_VIEW)
   @ApiOperation({ summary: 'Get vehicle models for a specific brand' })
+  @ApiPage(VehicleModel)
   findModelsByBrand(
     @Param('id', ParseUUIDPipe) id: string,
     @Query() dto: PaginationDto,
@@ -92,21 +96,22 @@ export class CatalogController {
   // ─── Models Endpoints ───────────────────────────────────────────────────────
 
   @Get('models')
-  @RequirePermissions('catalog.view')
+  @RequirePermissions(Permission.CATALOG_VIEW)
   @ApiOperation({ summary: 'List all vehicle models with pagination and filters' })
+  @ApiPage(VehicleModel)
   findModels(@Query() dto: ListModelsDto): Promise<PaginatedResult<VehicleModel>> {
     return this.vehicleModelsService.findAll(dto);
   }
 
   @Post('models')
-  @RequirePermissions('catalog.create')
+  @RequirePermissions(Permission.CATALOG_CREATE)
   @ApiOperation({ summary: 'Create a new vehicle model' })
   createModel(@Body() dto: CreateVehicleModelDto): Promise<VehicleModel> {
     return this.vehicleModelsService.create(dto);
   }
 
   @Get('models/:id')
-  @RequirePermissions('catalog.view')
+  @RequirePermissions(Permission.CATALOG_VIEW)
   @ApiOperation({ summary: 'Get vehicle model by ID' })
   findModelById(
     @Param('id', ParseUUIDPipe) id: string,
@@ -115,7 +120,7 @@ export class CatalogController {
   }
 
   @Patch('models/:id')
-  @RequirePermissions('catalog.update')
+  @RequirePermissions(Permission.CATALOG_UPDATE)
   @ApiOperation({ summary: 'Update vehicle model by ID' })
   updateModel(
     @Param('id', ParseUUIDPipe) id: string,
@@ -126,7 +131,7 @@ export class CatalogController {
 
   @Delete('models/:id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @RequirePermissions('catalog.delete')
+  @RequirePermissions(Permission.CATALOG_DELETE)
   @ApiOperation({ summary: 'Soft delete vehicle model by ID' })
   removeModel(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
     return this.vehicleModelsService.remove(id);

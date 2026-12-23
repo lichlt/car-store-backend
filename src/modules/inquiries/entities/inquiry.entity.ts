@@ -1,3 +1,4 @@
+import { ApiPropertyOptional } from "@nestjs/swagger";
 import {
   Column,
   CreateDateColumn,
@@ -32,7 +33,7 @@ export enum InquiryStatus {
   CLOSED = "CLOSED",
 }
 
-export interface InquiryContact {
+export class InquiryContact {
   name?: string;
   phone?: string;
   email?: string;
@@ -53,6 +54,7 @@ export class Inquiry {
 
   @ManyToOne(() => Car, { nullable: true })
   @JoinColumn({ name: "car_id" })
+  @ApiPropertyOptional({ type: () => Car, nullable: true })
   car: Relation<Car> | null;
 
   @Column({ type: "simple-json", nullable: true })
@@ -66,6 +68,7 @@ export class Inquiry {
 
   @ManyToOne(() => User, { nullable: true })
   @JoinColumn({ name: "assigned_to" })
+  @ApiPropertyOptional({ type: () => User, nullable: true })
   assignedTo: Relation<User> | null;
 
   @Column({ type: "simple-json", default: "[]" })

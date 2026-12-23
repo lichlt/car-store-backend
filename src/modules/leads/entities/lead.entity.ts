@@ -1,3 +1,4 @@
+import { ApiPropertyOptional } from "@nestjs/swagger";
 import {
   Column,
   CreateDateColumn,
@@ -20,7 +21,7 @@ export enum LeadStatus {
   REJECTED = "REJECTED",
 }
 
-export interface NoteEntry {
+export class NoteEntry {
   id: string;
   authorId: string;
   authorName: string;
@@ -28,7 +29,7 @@ export interface NoteEntry {
   createdAt: string;
 }
 
-export interface CommunicationEntry {
+export class CommunicationEntry {
   channel: string;
   summary: string;
   actorId: string;
@@ -36,7 +37,7 @@ export interface CommunicationEntry {
   occurredAt: string;
 }
 
-export interface StatusHistoryEntry {
+export class StatusHistoryEntry {
   from: LeadStatus;
   to: LeadStatus;
   actorId: string;
@@ -45,7 +46,7 @@ export interface StatusHistoryEntry {
   at: string;
 }
 
-export interface CarInfo {
+export class CarInfo {
   brand?: string;
   model?: string;
   year?: number;
@@ -55,7 +56,7 @@ export interface CarInfo {
   expectedPriceCents?: number;
 }
 
-export interface ContactInfo {
+export class ContactInfo {
   name?: string;
   phone?: string;
   email?: string;
@@ -88,6 +89,7 @@ export class Lead {
 
   @ManyToOne(() => User, { nullable: true })
   @JoinColumn({ name: "assigned_to" })
+  @ApiPropertyOptional({ type: () => User, nullable: true })
   assignedTo: Relation<User> | null;
 
   @Column({ name: "quoted_price_cents", type: "bigint", nullable: true })

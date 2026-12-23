@@ -1,3 +1,4 @@
+import { ApiPropertyOptional } from "@nestjs/swagger";
 import {
   Column,
   CreateDateColumn,
@@ -50,6 +51,7 @@ export class BlogPost {
 
   @ManyToOne(() => User, { nullable: true })
   @JoinColumn({ name: "author_id" })
+  @ApiPropertyOptional({ type: () => User, nullable: true })
   author: Relation<User> | null;
 
   @Column({ length: 20, default: "DRAFT" })
