@@ -1,6 +1,6 @@
 import { NestFactory, Reflector } from "@nestjs/core";
 import { ClassSerializerInterceptor, ValidationPipe } from "@nestjs/common";
-import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
+import { SwaggerModule } from "@nestjs/swagger";
 import { ConfigService } from "@nestjs/config";
 import cookieParser from "cookie-parser";
 import helmet from "helmet";
@@ -11,6 +11,7 @@ import { LoggingInterceptor } from "./common/interceptors/logging.interceptor";
 import { ResponseTransformInterceptor } from "./common/interceptors/response-transform.interceptor";
 import { MolAuthGuard } from "./common/guards/mol-auth.guard";
 import { PermissionsGuard } from "./common/guards/permissions.guard";
+import { createOpenApiDocument } from "./openapi";
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule, { bufferLogs: true });
@@ -66,19 +67,7 @@ async function bootstrap(): Promise<void> {
 
   // ── Swagger (non-production only) ─────────────────────────────────────────
   if (nodeEnv !== "production") {
-    const swaggerConfig = new DocumentBuilder()
-      .setTitle("Carstore Admin API")
-      .setDescription("REST API for Carstore Admin Dashboard")
-      .setVersion("1.0")
-      .addApiKey(
-        { type: "apiKey", name: "Authorization", in: "header" },
-        "MOLToken",
-      )
-      .addCookieAuth("MOLToken")
-      .build();
-
-    const document = SwaggerModule.createDocument(app, swaggerConfig);
-    SwaggerModule.setup("docs", app, document);
+    SwaggerModule.setup("docs", app, createOpenApiDocument(app));
   }
 
   // ── Graceful shutdown ─────────────────────────────────────────────────────

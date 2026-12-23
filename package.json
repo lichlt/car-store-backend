@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "node scripts/start-dev.js",
     "build": "nest build",
+    "postbuild": "node scripts/export-openapi.js",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "start": "node dist/main",
     "start:dev": "nest start --watch",
