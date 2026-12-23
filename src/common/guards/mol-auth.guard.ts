@@ -1,3 +1,4 @@
+import { resolveAdminAuthorization } from "../../modules/auth/admin-authorization";
 import {
   CanActivate,
   ExecutionContext,
@@ -74,6 +75,8 @@ export class MolAuthGuard implements CanActivate {
     // 4. Verify user existence & active status in database
     const user = await this.userRepo
       .createQueryBuilder("user")
+      .leftJoinAndSelect("user.role", "role")
+      .leftJoinAndSelect("role.permissions", "permission")
       .addSelect("user.tokenVersion")
       .where("user.id = :id", { id: tokenData.userId })
       .andWhere("user.deletedAt IS NULL")
@@ -88,12 +91,13 @@ export class MolAuthGuard implements CanActivate {
     }
 
     // 5. Attach user details to request
+    const { roleCode, permissions } = resolveAdminAuthorization(user);
     const requestUser: RequestUser = {
       sub: user.id,
       id: user.id,
       email: user.email,
-      role: tokenData.roleCode,
-      permissions: tokenData.permissions,
+      role: roleCode,
+      permissions,
       tokenVersion: user.tokenVersion,
       deviceId: tokenData.deviceId,
       token,

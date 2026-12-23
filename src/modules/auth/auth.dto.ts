@@ -1,3 +1,6 @@
+import { User } from "../users/entities/user.entity";
+import { OmitType } from "@nestjs/swagger";
+import type { PermissionCode } from "../../common/constants/permissions.constants";
 import {
   IsEmail,
   IsString,
@@ -117,4 +120,27 @@ export class UpdateProfileDto {
   @IsString()
   @MaxLength(30)
   phone?: string;
+}
+
+export class LoginChallengeDto {
+  challengeId: string;
+  expiresAt: Date;
+}
+
+export class MessageDto {
+  message: string;
+}
+
+export class AdminProfileDto extends OmitType(User, ["deletedAt"] as const) {}
+
+export class AdminSessionDto {
+  admin: AdminProfileDto;
+  role: string;
+
+  @ApiProperty({ type: "array", items: { $ref: "#/components/schemas/PermissionCode" } })
+  permissions: PermissionCode[];
+}
+
+export class UpdatedProfileDto extends MessageDto {
+  admin: AdminProfileDto;
 }

@@ -1,3 +1,4 @@
+import { resolveAdminAuthorization } from "./admin-authorization";
 import {
   Injectable,
   UnauthorizedException,
@@ -12,7 +13,6 @@ import { Response } from "express";
 import * as bcrypt from "bcryptjs";
 
 import { User, UserStatus } from "../users/entities/user.entity";
-import { Role } from "../users/entities/role.entity";
 import { LoginOtpToken } from "./entities/login-otp-token.entity";
 import { PasswordResetToken } from "./entities/password-reset-token.entity";
 import { MailService } from "./mail.service";
@@ -71,7 +71,6 @@ export interface SessionResult {
   admin: Record<string, unknown>;
   role: string;
   permissions: string[];
-  molToken: string;
 }
 
 @Injectable()
@@ -79,9 +78,6 @@ export class AuthService {
   constructor(
     @InjectRepository(User)
     private readonly userRepo: Repository<User>,
-
-    @InjectRepository(Role)
-    private readonly roleRepo: Repository<Role>,
 
     @InjectRepository(LoginOtpToken)
     private readonly otpTokenRepo: Repository<LoginOtpToken>,
@@ -212,18 +208,13 @@ export class AuthService {
     // Update lastLoginAt
     await this.userRepo.update(user.id, { lastLoginAt: now });
 
-    const roleCode = user.role?.code ?? "VIEWER";
-    const permissions = user.role?.permissions
-      ? user.role.permissions.map((p) => p.code)
-      : [];
+    const { roleCode, permissions } = resolveAdminAuthorization(user);
 
     // Issue MOLToken
     const molToken = await this.molTokenService.issue(
       {
         audience: "admin",
         userId: user.id,
-        roleCode,
-        permissions,
         tokenVersion: user.tokenVersion,
       },
       deviceId,
@@ -237,7 +228,6 @@ export class AuthService {
       admin: serializeAdmin(user),
       role: roleCode,
       permissions,
-      molToken,
     };
   }
 
@@ -321,8 +311,7 @@ export class AuthService {
       throw new UnauthorizedException("Current password is incorrect");
     }
 
-    user.passwordHash = await bcrypt.hash(newPassword, 10);
-    await this.userRepo.save(user);
+    await this.userRepo.update(user.id, { passwordHash: await bcrypt.hash(newPassword, 10) });
     await this.revokeAllAdminSessions(user.id);
   }
 
@@ -403,8 +392,7 @@ export class AuthService {
       );
     }
 
-    user.passwordHash = await bcrypt.hash(newPassword, 10);
-    await this.userRepo.save(user);
+    await this.userRepo.update(user.id, { passwordHash: await bcrypt.hash(newPassword, 10) });
     await this.revokeAllAdminSessions(user.id);
   }
 
@@ -425,15 +413,5 @@ export class AuthService {
     }
 
     return user;
-  }
-
-  async resolveAuthorization(
-    user: User,
-  ): Promise<{ roleCode: string; permissions: string[] }> {
-    const roleCode = user.role?.code ?? "VIEWER";
-    const permissions = user.role?.permissions
-      ? user.role.permissions.map((p) => p.code)
-      : [];
-    return { roleCode, permissions };
   }
 }

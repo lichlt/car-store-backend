@@ -134,6 +134,14 @@ class EnvironmentVariables {
 export function validate(
   config: Record<string, unknown>,
 ): EnvironmentVariables {
+  if (
+    config.NODE_ENV === Environment.Production &&
+    (typeof config.MOL_TOKEN_ENCRYPTION_SECRET !== "string" ||
+      !config.MOL_TOKEN_ENCRYPTION_SECRET.trim())
+  ) {
+    throw new Error("MOL_TOKEN_ENCRYPTION_SECRET is required in production");
+  }
+
   const validatedConfig = plainToInstance(EnvironmentVariables, config, {
     enableImplicitConversion: true,
   });

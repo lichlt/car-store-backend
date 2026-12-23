@@ -5,7 +5,7 @@ import {
   Injectable,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { PERMISSIONS_KEY } from '../constants/app.constants';
+import { IS_PUBLIC_KEY, PERMISSIONS_KEY } from '../constants/app.constants';
 import { RequestUser } from '../types/jwt-payload.interface';
 
 interface AuthenticatedRequest {
@@ -26,10 +26,8 @@ export class PermissionsGuard implements CanActivate {
       [context.getHandler(), context.getClass()],
     );
 
-    // No permissions required — allow through
-    if (!requiredPermissions || requiredPermissions.length === 0) {
-      return true;
-    }
+    if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [context.getHandler(), context.getClass()])) return true;
+    if (!requiredPermissions) throw new ForbiddenException('Missing endpoint permission policy');
 
     const { user } = context.switchToHttp().getRequest<AuthenticatedRequest>();
 

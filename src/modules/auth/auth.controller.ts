@@ -1,3 +1,4 @@
+import { Authenticated } from "../../common/decorators/permissions.decorator";
 import {
   Controller,
   Post,
@@ -13,6 +14,8 @@ import {
 import {
   ApiTags,
   ApiOperation,
+  ApiOkResponse,
+  ApiAcceptedResponse,
   ApiBearerAuth,
   ApiCookieAuth,
 } from "@nestjs/swagger";
@@ -29,6 +32,7 @@ import {
 } from "./auth.service";
 import {
   LoginDto,
+  AdminSessionDto, LoginChallengeDto, MessageDto, UpdatedProfileDto,
   VerifyOtpDto,
   ResendOtpDto,
   ForgotPasswordDto,
@@ -67,6 +71,7 @@ export class AuthController {
   @ApiOperation({
     summary: "Step 1 – validate credentials and send OTP to email",
   })
+  @ApiAcceptedResponse({ type: LoginChallengeDto })
   async login(
     @Body() dto: LoginDto,
   ): Promise<{ challengeId: string; expiresAt: Date }> {
@@ -81,6 +86,7 @@ export class AuthController {
     summary:
       "Step 2 – submit OTP to complete login and receive MOLToken session",
   })
+  @ApiOkResponse({ type: AdminSessionDto })
   async verifyOtp(
     @Body() dto: VerifyOtpDto,
     @Req() req: Request,
@@ -100,22 +106,25 @@ export class AuthController {
   @Post(["resend-login-otp", "auth/resend-login-otp", "auth/resend-otp"])
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "Resend a new OTP for an active challenge" })
+  @ApiOkResponse({ type: LoginChallengeDto })
   async resendOtp(@Body() dto: ResendOtpDto) {
     return this.authService.resendLoginOtp(dto.challengeId);
   }
 
   // ─── Refresh MOLToken session ────────────────────────────────────────────
+  @Authenticated()
   @Post(["refresh-token", "auth/refresh-token", "auth/refresh"])
   @HttpCode(HttpStatus.OK)
   @ApiCookieAuth("MOLToken")
   @ApiOperation({
     summary: "Extend active MOLToken session in Redis and reset cookie",
   })
+  @ApiOkResponse({ type: MessageDto })
   async refresh(
     @CurrentUser() user: RequestUser,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<{ molToken: string }> {
+  ): Promise<{ message: string }> {
     const token =
       user.token ??
       this.molTokenService.extractAuthorizationToken(
@@ -128,9 +137,9 @@ export class AuthController {
       throw new UnauthorizedException("MOL token is required");
     }
 
-    await this.molTokenService.refresh(user.tokenData);
+    await this.molTokenService.refresh(user.tokenData, token);
     setMOLTokenCookie(res, token, this.configService);
-    return { molToken: token };
+    return { message: "Session refreshed" };
   }
 
   // ─── Logout (single device) ──────────────────────────────────────────────
@@ -140,6 +149,7 @@ export class AuthController {
   @ApiOperation({
     summary: "Revoke active MOL session on Redis and clear cookie",
   })
+  @ApiOkResponse({ type: MessageDto })
   async logout(
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
@@ -152,7 +162,7 @@ export class AuthController {
     if (token) {
       try {
         const tokenData = this.molTokenService.decryptMOLToken(token);
-        await this.molTokenService.revoke(tokenData);
+        await this.molTokenService.revoke(tokenData, token);
       } catch {
         // Ignore decryption errors on logout
       }
@@ -163,12 +173,14 @@ export class AuthController {
   }
 
   // ─── Logout all devices ──────────────────────────────────────────────────
+  @Authenticated()
   @Post(["logout-all", "auth/logout-all"])
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
   @ApiOperation({
     summary: "Revoke all sessions for this user across all devices",
   })
+  @ApiOkResponse({ type: MessageDto })
   async logoutAll(
     @CurrentUser() user: RequestUser,
     @Res({ passthrough: true }) res: Response,
@@ -179,33 +191,34 @@ export class AuthController {
   }
 
   // ─── Get current profile ─────────────────────────────────────────────────
+  @Authenticated()
   @Get(["profile", "auth/profile"])
   @ApiBearerAuth()
   @ApiOperation({ summary: "Get current authenticated user profile" })
-  async getProfile(@CurrentUser() user: RequestUser) {
-    const admin = await this.authService.getAdminById(user.id);
-    const auth = await this.authService.resolveAuthorization(admin);
+  @ApiOkResponse({ type: AdminSessionDto })
+  getProfile(@Req() req: Request & { admin: User; user: RequestUser }) {
     return {
-      admin: serializeAdmin(admin),
-      role: auth.roleCode,
-      permissions: auth.permissions,
+      admin: serializeAdmin(req.admin),
+      role: req.user.role,
+      permissions: req.user.permissions,
     };
   }
 
   // ─── Update profile ──────────────────────────────────────────────────────
+  @Authenticated()
   @Patch(["profile", "auth/profile"])
   @ApiBearerAuth()
   @ApiOperation({ summary: "Update profile for the authenticated admin" })
+  @ApiOkResponse({ type: UpdatedProfileDto })
   async updateProfile(
     @CurrentUser() user: RequestUser,
     @Body() dto: UpdateProfileDto,
   ) {
-    const admin = await this.authService.getAdminById(user.id);
-    if (dto.fullName !== undefined) admin.fullName = dto.fullName;
-    if (dto.avatarUrl !== undefined) admin.avatarUrl = dto.avatarUrl;
-    if (dto.phone !== undefined) admin.phone = dto.phone;
-
-    const saved = await this.userRepo.save(admin);
+    const { fullName, avatarUrl, phone } = dto;
+    if (fullName !== undefined || avatarUrl !== undefined || phone !== undefined) {
+      await this.userRepo.update(user.id, { fullName, avatarUrl, phone });
+    }
+    const saved = await this.authService.getAdminById(user.id);
     return {
       admin: serializeAdmin(saved),
       message: "Profile updated",
@@ -213,10 +226,12 @@ export class AuthController {
   }
 
   // ─── Change password ─────────────────────────────────────────────────────
+  @Authenticated()
   @Post(["change-password", "auth/change-password"])
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
   @ApiOperation({ summary: "Change password for the authenticated admin" })
+  @ApiOkResponse({ type: MessageDto })
   async changePassword(
     @CurrentUser() user: RequestUser,
     @Body() dto: ChangePasswordDto,
@@ -236,6 +251,7 @@ export class AuthController {
   @Post(["forgot-password", "auth/forgot-password"])
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "Request password reset instructions via email" })
+  @ApiOkResponse({ type: MessageDto })
   async forgotPassword(
     @Body() dto: ForgotPasswordDto,
   ): Promise<{ message: string }> {
@@ -251,6 +267,7 @@ export class AuthController {
   @Post(["reset-password", "auth/reset-password"])
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "Reset password using an email token" })
+  @ApiOkResponse({ type: MessageDto })
   async resetPassword(
     @Body() dto: ResetPasswordDto,
     @Res({ passthrough: true }) res: Response,

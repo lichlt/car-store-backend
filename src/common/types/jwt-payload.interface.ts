@@ -5,7 +5,7 @@ export interface JwtPayload {
   sub: string;
   id: string;
   email: string;
-  /** Role code, e.g. 'SUPER_ADMIN', 'SALES_STAFF' */
+  /** Role code, e.g. 'SUPER_ADMIN', 'ADMIN' */
   role: string;
   /** Flat list of permission strings, e.g. ['cars.view', 'cars.create'] */
   permissions: string[];

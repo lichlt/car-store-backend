@@ -1,4 +1,8 @@
-import { Injectable, UnauthorizedException } from "@nestjs/common";
+import {
+  Injectable,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import {
   createCipheriv,
@@ -19,21 +23,11 @@ export type MOLTokenAudience = "admin" | "citizen";
 export interface MOLTokenData {
   audience: MOLTokenAudience;
   userId: string;
-  roleCode: string;
-  permissions: string[];
-  authLevel: string;
   deviceId: string;
   tokenVersion: number;
-  timestamp: number;
 }
 
-export interface MOLTokenIdentity {
-  audience: MOLTokenAudience;
-  userId: string;
-  roleCode: string;
-  permissions: string[];
-  tokenVersion: number;
-}
+export type MOLTokenIdentity = Omit<MOLTokenData, "deviceId">;
 
 @Injectable()
 export class MolTokenService {
@@ -112,13 +106,8 @@ export class MolTokenService {
       if (
         (data.audience !== "admin" && data.audience !== "citizen") ||
         typeof data.userId !== "string" ||
-        typeof data.roleCode !== "string" ||
-        !Array.isArray(data.permissions) ||
-        !data.permissions.every((item) => typeof item === "string") ||
-        typeof data.authLevel !== "string" ||
         typeof data.deviceId !== "string" ||
-        typeof data.tokenVersion !== "number" ||
-        typeof data.timestamp !== "number"
+        typeof data.tokenVersion !== "number"
       ) {
         throw new Error("Invalid token payload");
       }
@@ -129,21 +118,15 @@ export class MolTokenService {
   }
 
   async issue(identity: MOLTokenIdentity, deviceId: string): Promise<string> {
-    const data: MOLTokenData = {
-      ...identity,
-      authLevel: identity.roleCode,
-      deviceId,
-      timestamp: Math.floor(Date.now() / 1000),
-    };
+    const data: MOLTokenData = { ...identity, deviceId };
     const token = this.encrypt(data);
-    await this.redisService.set(
+    const stored = await this.redisService.set(
       this.cacheKey(data.audience, data.userId, data.deviceId),
-      JSON.stringify({
-        deviceId: data.deviceId,
-        tokenHash: this.tokenHash(token),
-      }),
+      this.sessionValue(data, token),
       this.durationSeconds(),
     );
+    if (!stored)
+      throw new ServiceUnavailableException("Could not create session");
     return token;
   }
 
@@ -188,20 +171,36 @@ export class MolTokenService {
     return data;
   }
 
-  async refresh(data: MOLTokenData): Promise<void> {
-    const extended = await this.redisService.expire(
-      this.cacheKey(data.audience, data.userId, data.deviceId),
-      this.durationSeconds(),
-    );
-    if (!extended) {
-      throw new UnauthorizedException("MOL session is not active");
-    }
+  private sessionValue(data: MOLTokenData, token: string): string {
+    return JSON.stringify({
+      deviceId: data.deviceId,
+      tokenHash: this.tokenHash(token),
+    });
   }
 
-  async revoke(data: MOLTokenData): Promise<void> {
-    await this.redisService.del(
-      this.cacheKey(data.audience, data.userId, data.deviceId),
-    );
+  async refresh(data: MOLTokenData, token: string): Promise<void> {
+    const extended = await this.redisService
+      .getClient()
+      .eval(
+        "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('EXPIRE', KEYS[1], ARGV[2]) end return 0",
+        1,
+        this.cacheKey(data.audience, data.userId, data.deviceId),
+        this.sessionValue(data, token),
+        this.durationSeconds(),
+      );
+    if (extended !== 1)
+      throw new UnauthorizedException("MOL session is not active");
+  }
+
+  async revoke(data: MOLTokenData, token: string): Promise<void> {
+    await this.redisService
+      .getClient()
+      .eval(
+        "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0",
+        1,
+        this.cacheKey(data.audience, data.userId, data.deviceId),
+        this.sessionValue(data, token),
+      );
   }
 
   async revokeAll(audience: MOLTokenAudience, userId: string): Promise<void> {
