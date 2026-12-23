@@ -1,3 +1,4 @@
+import type { PermissionCode } from "../constants/permissions.constants";
 import { SetMetadata } from '@nestjs/common';
 import { PERMISSIONS_KEY } from '../constants/app.constants';
 
@@ -6,7 +7,9 @@ import { PERMISSIONS_KEY } from '../constants/app.constants';
  * The PermissionsGuard will enforce that the authenticated user holds ALL listed permissions.
  *
  * @example
- * @RequirePermissions('cars:write', 'cars:publish')
+ * @RequirePermissions(Permission.CARS_CREATE)
  */
-export const RequirePermissions = (...permissions: string[]) =>
-  SetMetadata(PERMISSIONS_KEY, permissions);
+export const RequirePermissions = (first: PermissionCode, ...others: PermissionCode[]) =>
+  SetMetadata(PERMISSIONS_KEY, [first, ...others]);
+
+export const Authenticated = () => SetMetadata(PERMISSIONS_KEY, []);

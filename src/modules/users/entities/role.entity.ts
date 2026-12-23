@@ -1,3 +1,4 @@
+import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import {
   Column,
   CreateDateColumn,
@@ -10,7 +11,7 @@ import {
 import type { Relation } from 'typeorm';
 import { Permission } from './permission.entity';
 
-export type RoleCode = 'SUPER_ADMIN' | 'SALES_STAFF' | 'CONTENT_EDITOR' | 'VIEWER';
+export type RoleCode = 'SUPER_ADMIN' | 'ADMIN';
 
 @Entity('roles')
 export class Role {
@@ -20,8 +21,9 @@ export class Role {
   @Column({ length: 100 })
   name: string;
 
-  @Column({ length: 50, unique: true })
-  code: string;
+  @Column({ type: 'varchar', length: 50, unique: true })
+  @ApiProperty({ enum: ["ADMIN", "SUPER_ADMIN"] })
+  code: RoleCode;
 
   @Column({ length: 500, default: '' })
   description: string;
@@ -35,6 +37,7 @@ export class Role {
     joinColumn: { name: 'role_id' },
     inverseJoinColumn: { name: 'permission_id' },
   })
+  @ApiPropertyOptional({ type: () => Permission, isArray: true })
   permissions: Relation<Permission[]>;
 
   @CreateDateColumn({ name: 'created_at' })

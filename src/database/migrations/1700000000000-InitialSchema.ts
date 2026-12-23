@@ -28,6 +28,7 @@ export class InitialSchema1700000000000 implements MigrationInterface {
         "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
         "name" VARCHAR(100) NOT NULL,
         "code" VARCHAR(50) NOT NULL UNIQUE,
+        CONSTRAINT roles_supported_codes CHECK ("code" IN ('SUPER_ADMIN', 'ADMIN')),
         "description" VARCHAR(500) NOT NULL DEFAULT '',
         "is_system" BOOLEAN NOT NULL DEFAULT FALSE,
         "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
