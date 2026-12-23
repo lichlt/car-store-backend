@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 
 import { ActivityLog } from './entities/activity-log.entity';
 import { ListAuditLogsDto, LogActivityDto } from './audit.dto';
@@ -60,12 +60,13 @@ export class AuditService {
   /**
    * Appends an immutable audit log entry after stripping out sensitive fields.
    */
-  async log(dto: LogActivityDto): Promise<ActivityLog> {
+  async log(dto: LogActivityDto, manager?: EntityManager): Promise<ActivityLog> {
+    const logs = manager?.getRepository(ActivityLog) ?? this.activityLogRepo;
     const sanitizedDiff = dto.diff
       ? (redactSensitiveData(dto.diff) as Record<string, unknown>)
       : null;
 
-    const logEntry = this.activityLogRepo.create({
+    const logEntry = logs.create({
       actor: dto.actor,
       action: dto.action,
       module: dto.module,
@@ -74,7 +75,7 @@ export class AuditService {
       requestId: dto.requestId ?? null,
     });
 
-    return this.activityLogRepo.save(logEntry);
+    return logs.save(logEntry);
   }
 
   /**

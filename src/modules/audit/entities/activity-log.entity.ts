@@ -6,7 +6,7 @@ import {
   PrimaryGeneratedColumn,
 } from 'typeorm';
 
-export interface ActorSnapshot {
+export class ActorSnapshot {
   id: string;
   email: string;
   fullName: string;

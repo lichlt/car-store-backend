@@ -1,3 +1,4 @@
+import { ApiPropertyOptional } from "@nestjs/swagger";
 import {
   BeforeInsert,
   Column,
@@ -40,6 +41,7 @@ export class User {
 
   @ManyToOne(() => Role, { nullable: false, eager: false })
   @JoinColumn({ name: "role_id" })
+  @ApiPropertyOptional({ type: () => Role })
   role: Relation<Role>;
 
   @Column({ length: 20, default: "ACTIVE" })

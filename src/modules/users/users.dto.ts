@@ -8,8 +8,7 @@ import {
   IsEnum,
   IsUrl,
 } from "class-validator";
-import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { PartialType, OmitType } from "@nestjs/mapped-types";
+import { ApiProperty, ApiPropertyOptional, PartialType, OmitType } from "@nestjs/swagger";
 
 import { PaginationDto } from "../../common/dto/pagination.dto";
 
@@ -74,9 +73,9 @@ export class CreateUserDto {
   phone?: string;
 }
 
-// OmitType removes 'password' from CreateUserDto before making everything optional
+// Password and role changes have separate endpoints.
 export class UpdateUserDto extends PartialType(
-  OmitType(CreateUserDto, ["password"] as const),
+  OmitType(CreateUserDto, ["password", "roleId"] as const),
 ) {
   @ApiPropertyOptional({ description: "URL of the user's avatar image" })
   @IsOptional()

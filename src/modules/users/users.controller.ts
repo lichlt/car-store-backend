@@ -1,3 +1,5 @@
+import { ApiPage } from "../../common/decorators/api-page.decorator";
+import { Permission as Codes } from "../../common/constants/permissions.constants";
 import {
   Controller,
   Get,
@@ -40,15 +42,16 @@ export class UsersController {
 
   // ─── List users ────────────────────────────────────────────────────────────
   @Get()
-  @RequirePermissions('users.view')
+  @RequirePermissions(Codes.USERS_VIEW)
   @ApiOperation({ summary: 'List admin users with optional filters and pagination' })
+  @ApiPage(User)
   findAll(@Query() dto: ListUsersDto): Promise<PaginatedResult<User>> {
     return this.usersService.findAll(dto);
   }
 
   // ─── Create user ───────────────────────────────────────────────────────────
   @Post()
-  @RequirePermissions('users.create')
+  @RequirePermissions(Codes.USERS_CREATE, Codes.USERS_ASSIGN_ROLE)
   @ApiOperation({ summary: 'Create a new admin user' })
   create(
     @Body() dto: CreateUserDto,
@@ -57,48 +60,9 @@ export class UsersController {
     return this.usersService.create(dto, actor.sub);
   }
 
-  // ─── Get user by ID ────────────────────────────────────────────────────────
-  @Get(':id')
-  @RequirePermissions('users.view')
-  @ApiOperation({ summary: 'Get a single admin user by UUID' })
-  findOne(@Param('id', ParseUUIDPipe) id: string): Promise<User> {
-    return this.usersService.findById(id);
-  }
-
-  // ─── Update user ───────────────────────────────────────────────────────────
-  @Patch(':id')
-  @RequirePermissions('users.update')
-  @ApiOperation({ summary: 'Update a user\'s profile fields' })
-  update(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: UpdateUserDto,
-  ): Promise<User> {
-    return this.usersService.update(id, dto);
-  }
-
-  // ─── Delete user ───────────────────────────────────────────────────────────
-  @Delete(':id')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @RequirePermissions('users.delete')
-  @ApiOperation({ summary: 'Soft-delete a user (sets deletedAt)' })
-  remove(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
-    return this.usersService.remove(id);
-  }
-
-  // ─── Change user role ──────────────────────────────────────────────────────
-  @Patch(':id/role')
-  @RequirePermissions('users.update')
-  @ApiOperation({ summary: 'Assign a different role to a user' })
-  updateRole(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: UpdateRoleDto,
-  ): Promise<User> {
-    return this.usersService.updateRole(id, dto);
-  }
-
   // ─── Roles reference list ──────────────────────────────────────────────────
   @Get('/roles')
-  @RequirePermissions('roles.view')
+  @RequirePermissions(Codes.ROLES_VIEW)
   @ApiOperation({ summary: 'List all available roles with their permissions' })
   findRoles(): Promise<Role[]> {
     return this.usersService.findRoles();
@@ -106,9 +70,50 @@ export class UsersController {
 
   // ─── Permissions reference list ────────────────────────────────────────────
   @Get('/permissions')
-  @RequirePermissions('roles.view')
+  @RequirePermissions(Codes.ROLES_VIEW)
   @ApiOperation({ summary: 'List all defined permissions' })
   findPermissions(): Promise<Permission[]> {
     return this.usersService.findPermissions();
+  }
+
+  // ─── Get user by ID ────────────────────────────────────────────────────────
+  @Get(':id')
+  @RequirePermissions(Codes.USERS_VIEW)
+  @ApiOperation({ summary: 'Get a single admin user by UUID' })
+  findOne(@Param('id', ParseUUIDPipe) id: string): Promise<User> {
+    return this.usersService.findById(id);
+  }
+
+  // ─── Update user ───────────────────────────────────────────────────────────
+  @Patch(':id')
+  @RequirePermissions(Codes.USERS_UPDATE)
+  @ApiOperation({ summary: 'Update a user\'s profile fields' })
+  update(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateUserDto,
+    @CurrentUser() actor: RequestUser,
+  ): Promise<User> {
+    return this.usersService.update(id, dto, actor.sub);
+  }
+
+  // ─── Delete user ───────────────────────────────────────────────────────────
+  @Delete(':id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @RequirePermissions(Codes.USERS_DELETE)
+  @ApiOperation({ summary: 'Soft-delete a user (sets deletedAt)' })
+  remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() actor: RequestUser): Promise<void> {
+    return this.usersService.remove(id, actor.sub);
+  }
+
+  // ─── Change user role ──────────────────────────────────────────────────────
+  @Patch(':id/role')
+  @RequirePermissions(Codes.USERS_ASSIGN_ROLE)
+  @ApiOperation({ summary: 'Assign a different role to a user' })
+  updateRole(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateRoleDto,
+    @CurrentUser() actor: RequestUser,
+  ): Promise<User> {
+    return this.usersService.updateRole(id, dto, actor.sub);
   }
 }
