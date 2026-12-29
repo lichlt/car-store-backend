@@ -1447,7 +1447,7 @@
             "name": "search",
             "required": false,
             "in": "query",
-            "description": "Full-text search on name / email / username",
+            "description": "Search by name, email, username or phone number",
             "schema": {
               "type": "string"
             }

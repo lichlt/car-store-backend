@@ -62,6 +62,7 @@ export class UsersService {
         { ...baseWhere, email: ILike(searchValue) },
         { ...baseWhere, username: ILike(searchValue) },
         { ...baseWhere, fullName: ILike(searchValue) },
+        { ...baseWhere, phone: ILike(searchValue) },
       );
     } else {
       where.push(baseWhere);

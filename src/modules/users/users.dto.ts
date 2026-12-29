@@ -33,7 +33,7 @@ export class ListUsersDto extends PaginationDto {
   roleId?: string;
 
   @ApiPropertyOptional({
-    description: "Full-text search on name / email / username",
+    description: "Search by name, email, username or phone number",
   })
   @IsOptional()
   @IsString()
