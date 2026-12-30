@@ -1,3 +1,4 @@
+import { MailService } from "../auth/mail.service";
 import { ILike, IsNull, Repository } from "typeorm";
 import { AuditService } from "../audit/audit.service";
 import { Permission } from "./entities/permission.entity";
@@ -12,6 +13,7 @@ it("searches phone numbers within the requested role and account status", async 
     {} as Repository<Role>,
     {} as Repository<Permission>,
     {} as AuditService,
+    {} as MailService,
   );
   await service.findAll({
     search: "9012",

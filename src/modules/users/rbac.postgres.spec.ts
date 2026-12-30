@@ -1,3 +1,7 @@
+import { LoginOtpToken } from "../auth/entities/login-otp-token.entity";
+import { PasswordResetToken } from "../auth/entities/password-reset-token.entity";
+import { MailService } from "../auth/mail.service";
+import { AdminActivation1798600000000 } from "../../database/migrations/1798600000000-AdminActivation";
 import { AuditService } from "../audit/audit.service";
 import { ActivityLog } from "../audit/entities/activity-log.entity";
 import {
@@ -15,7 +19,7 @@ import { MOL_TOKEN_COOKIE, MolTokenService } from "../auth/mol-token.service";
 import { randomUUID } from "crypto";
 import { DataSource } from "typeorm";
 import { Role } from "./entities/role.entity";
-import { User } from "./entities/user.entity";
+import { User, UserStatus } from "./entities/user.entity";
 import { Permission } from "./entities/permission.entity";
 import { UsersService } from "./users.service";
 import { InitialSchema1700000000000 } from "../../database/migrations/1700000000000-InitialSchema";
@@ -29,7 +33,14 @@ const url = process.env.RBAC_TEST_DATABASE_URL;
     type: "postgres",
     url,
     schema,
-    entities: [User, Role, Permission, ActivityLog],
+    entities: [
+      User,
+      Role,
+      Permission,
+      ActivityLog,
+      LoginOtpToken,
+      PasswordResetToken,
+    ],
     uuidExtension: "pgcrypto",
     installExtensions: false,
     extra: { options: "-c search_path=" + schema + ",pg_catalog" },
@@ -40,7 +51,11 @@ const url = process.env.RBAC_TEST_DATABASE_URL;
     await db.query("CREATE SCHEMA " + schema);
     created = true;
     await db.transaction((manager) =>
-      new InitialSchema1700000000000().up(manager.queryRunner!),
+      new InitialSchema1700000000000()
+        .up(manager.queryRunner!)
+        .then(() =>
+          new AdminActivation1798600000000().up(manager.queryRunner!),
+        ),
     );
     await seedPermissions(db);
     await seedRoles(db);
@@ -151,11 +166,13 @@ const url = process.env.RBAC_TEST_DATABASE_URL;
       SELECT code, code, code, 'unused', id FROM roles`);
     const account = await users.findOneByOrFail({ username: "ADMIN" });
     const superUser = await users.findOneByOrFail({ username: "SUPER_ADMIN" });
+    const mail = { sendTemporaryPassword: jest.fn() };
     const service = new UsersService(
       users,
       roles,
       db.getRepository(Permission),
       new AuditService(db.getRepository(ActivityLog)),
+      mail as unknown as MailService,
     );
     const grant = { roleId: superAdmin.id };
     await expect(
@@ -177,16 +194,26 @@ const url = process.env.RBAC_TEST_DATABASE_URL;
     });
     const create = {
       ...grant,
-      username: "third",
       email: "third@example.test",
       fullName: "Third",
-      password: "test-new-password",
     };
     const third = await service.create(create, superUser.id);
+    expect(third.status).toBe("PENDING");
     expect(third.passwordHash).toBeUndefined();
+    expect(third.mustChangePassword).toBe(true);
+    await expect(
+      service.update(third.id, { status: UserStatus.ACTIVE }, superUser.id),
+    ).rejects.toThrow("ACTIVATION_REQUIRED");
+    await expect(
+      service.temporaryPassword(superUser.id, superUser.id),
+    ).rejects.toThrow("CANNOT_RESET_OWN_PASSWORD");
+    await service.temporaryPassword(third.id, superUser.id);
+    expect(mail.sendTemporaryPassword).toHaveBeenCalledTimes(2);
+    expect(mail.sendTemporaryPassword.mock.calls[0][1]).not.toBe(
+      mail.sendTemporaryPassword.mock.calls[1][1],
+    );
     const fourth = {
       ...create,
-      username: "fourth",
       email: "fourth@example.test",
     };
     const fourthUser = await service.create(fourth, superUser.id);

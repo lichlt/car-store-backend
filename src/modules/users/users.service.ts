@@ -1,3 +1,8 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { ServiceUnavailableException } from "@nestjs/common";
+import { MailService } from "../auth/mail.service";
+import { LoginOtpToken } from "../auth/entities/login-otp-token.entity";
+import { PasswordResetToken } from "../auth/entities/password-reset-token.entity";
 import { AuditService } from "../audit/audit.service";
 import {
   Permission as Codes,
@@ -45,6 +50,7 @@ export class UsersService {
     @InjectRepository(Permission)
     private readonly permissionRepo: Repository<Permission>,
     private readonly audit: AuditService,
+    private readonly mail: MailService,
   ) {}
 
   // ─── List / search users ───────────────────────────────────────────────────
@@ -86,6 +92,12 @@ export class UsersService {
   }
 
   private async loadUser(users: Repository<User>, id: string): Promise<User> {
+    if (users.manager.queryRunner?.isTransactionActive) {
+      await users.findOne({
+        where: { id },
+        lock: { mode: "pessimistic_write" },
+      });
+    }
     const user = await users.findOne({
       where: { id, deletedAt: IsNull() },
       relations: ["role", "role.permissions"],
@@ -97,42 +109,100 @@ export class UsersService {
 
   // ─── Create user ───────────────────────────────────────────────────────────
   async create(dto: CreateUserDto, actorId: string): Promise<User> {
-    return this.withUserWriteLock(
+    const password = randomBytes(18).toString("base64url");
+    const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+    const account = await this.withUserWriteLock(
       actorId,
       [Codes.USERS_CREATE, Codes.USERS_ASSIGN_ROLE],
       async (users, actor) => {
         const role = await this.assignmentRole(users, dto.roleId);
-        // Uniqueness checks
-        const [existingEmail, existingUsername] = await Promise.all([
-          users.findOne({
-            where: { email: dto.email.toLowerCase().trim() },
+        const email = dto.email.trim().toLowerCase();
+        if (await users.findOneBy({ email }))
+          throw new ConflictException("EMAIL_ALREADY_EXISTS");
+        const saved = await users.save(
+          users.create({
+            email,
+            username: randomUUID(),
+            fullName: dto.fullName.trim(),
+            phone: dto.phone,
+            role,
+            ...this.temporaryCredentials(passwordHash),
           }),
-          users.findOne({ where: { username: dto.username } }),
-        ]);
-
-        if (existingEmail) throw new ConflictException("EMAIL_ALREADY_EXISTS");
-        if (existingUsername)
-          throw new ConflictException("USERNAME_ALREADY_EXISTS");
-
-        const passwordHash = await bcrypt.hash(dto.password, BCRYPT_ROUNDS);
-
-        const user = users.create({
-          email: dto.email.toLowerCase().trim(),
-          username: dto.username,
-          passwordHash,
-          fullName: dto.fullName,
-          phone: dto.phone,
-          role,
-          status: UserStatus.ACTIVE,
-        });
-
-        const saved = await users.save(user);
+        );
         await this.logChange(users, actor, saved, "CREATE", {
           role: { from: null, to: role.code },
+          status: saved.status,
         });
         return this.loadUser(users, saved.id);
       },
     );
+    await this.deliverPassword(account, password);
+    return account;
+  }
+
+  private temporaryCredentials(passwordHash: string) {
+    return {
+      passwordHash,
+      status: UserStatus.PENDING,
+      mustChangePassword: true,
+      temporaryPasswordExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+    };
+  }
+
+  private async deliverPassword(account: User, password: string) {
+    try {
+      await this.mail.sendTemporaryPassword(
+        account.email,
+        password,
+        account.temporaryPasswordExpiresAt!,
+      );
+    } catch {
+      // The pending account is committed. A retry must generate a different password.
+      throw new ServiceUnavailableException(
+        "TEMPORARY_PASSWORD_DELIVERY_FAILED",
+      );
+    }
+  }
+
+  async temporaryPassword(id: string, actorId: string) {
+    const password = randomBytes(18).toString("base64url");
+    const hash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+    const account = await this.withUserWriteLock(
+      actorId,
+      [Codes.USERS_UPDATE, Codes.USERS_ASSIGN_ROLE],
+      async (users, actor) => {
+        if (actor.id === id)
+          throw new ForbiddenException("CANNOT_RESET_OWN_PASSWORD");
+        const user = await this.loadUser(users, id);
+        if (user.status === UserStatus.INACTIVE)
+          throw new ConflictException("ADMIN_INACTIVE");
+        if (
+          user.role.code === SUPER_ADMIN_ROLE_CODE &&
+          user.status === UserStatus.ACTIVE
+        )
+          await this.guardLastSuperAdmin(users, id);
+        await users.update(id, {
+          ...this.temporaryCredentials(hash),
+          tokenVersion: () => "token_version + 1",
+        });
+        await this.invalidateChallenges(users, id);
+        await this.logChange(users, actor, user, "ISSUE_TEMPORARY_PASSWORD", {
+          status: { from: user.status, to: UserStatus.PENDING },
+        });
+        return this.loadUser(users, id);
+      },
+    );
+    await this.deliverPassword(account, password);
+  }
+
+  private async invalidateChallenges(users: Repository<User>, userId: string) {
+    const where = { userId, usedAt: IsNull() };
+    const usedAt = new Date();
+    await users.manager.update(LoginOtpToken, where, {
+      usedAt,
+      pendingPasswordHash: null,
+    });
+    await users.manager.update(PasswordResetToken, where, { usedAt });
   }
 
   // ─── Update user profile ───────────────────────────────────────────────────
@@ -144,6 +214,16 @@ export class UsersService {
         const user = await this.loadUser(users, id);
 
         const previousStatus = user.status;
+        const emailChanged =
+          dto.email && dto.email.trim().toLowerCase() !== user.email;
+        if (
+          dto.status === UserStatus.PENDING ||
+          (previousStatus === UserStatus.PENDING &&
+            (dto.status || emailChanged))
+        )
+          throw new ConflictException("ACTIVATION_REQUIRED");
+        if (emailChanged || (dto.status && dto.status !== previousStatus))
+          await this.invalidateChallenges(users, id);
         // Protect last SUPER_ADMIN from being deactivated
         if (
           dto.status &&
@@ -163,7 +243,6 @@ export class UsersService {
 
         Object.assign(user, {
           ...(dto.email && { email: dto.email.toLowerCase().trim() }),
-          ...(dto.username !== undefined && { username: dto.username }),
           ...(dto.fullName !== undefined && { fullName: dto.fullName }),
           ...(dto.phone !== undefined && { phone: dto.phone }),
           ...(dto.avatarUrl !== undefined && { avatarUrl: dto.avatarUrl }),

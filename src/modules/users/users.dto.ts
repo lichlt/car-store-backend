@@ -6,9 +6,16 @@ import {
   IsOptional,
   MaxLength,
   IsEnum,
+  Matches,
+  IsIn,
   IsUrl,
 } from "class-validator";
-import { ApiProperty, ApiPropertyOptional, PartialType, OmitType } from "@nestjs/swagger";
+import {
+  ApiProperty,
+  ApiPropertyOptional,
+  PartialType,
+  OmitType,
+} from "@nestjs/swagger";
 
 import { PaginationDto } from "../../common/dto/pagination.dto";
 
@@ -45,21 +52,11 @@ export class CreateUserDto {
   @IsEmail()
   email!: string;
 
-  @ApiProperty({ example: "admin01" })
-  @IsString()
-  @MinLength(3)
-  username!: string;
-
-  @ApiProperty({
-    example: "P@ssw0rd123",
-    description: "Plain-text password (min 8 chars)",
-  })
-  @IsString()
-  @MinLength(8)
-  password!: string;
-
   @ApiProperty({ example: "Nguyen Van A" })
   @IsString()
+  @Matches(/\S/)
+  @MinLength(1)
+  @MaxLength(150)
   fullName!: string;
 
   @ApiProperty({ description: "UUID of the role to assign" })
@@ -75,16 +72,19 @@ export class CreateUserDto {
 
 // Password and role changes have separate endpoints.
 export class UpdateUserDto extends PartialType(
-  OmitType(CreateUserDto, ["password", "roleId"] as const),
+  OmitType(CreateUserDto, ["roleId"] as const),
 ) {
   @ApiPropertyOptional({ description: "URL of the user's avatar image" })
   @IsOptional()
   @IsUrl()
   avatarUrl?: string;
 
-  @ApiPropertyOptional({ enum: UserStatus, description: "Account status" })
+  @ApiPropertyOptional({
+    enum: [UserStatus.ACTIVE, UserStatus.INACTIVE],
+    description: "Account status",
+  })
   @IsOptional()
-  @IsEnum(UserStatus)
+  @IsIn([UserStatus.ACTIVE, UserStatus.INACTIVE])
   status?: UserStatus;
 }
 
