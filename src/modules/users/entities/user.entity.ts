@@ -16,6 +16,7 @@ import * as bcrypt from "bcryptjs";
 import { Role } from "./role.entity";
 
 export enum UserStatus {
+  PENDING = "PENDING",
   ACTIVE = "ACTIVE",
   INACTIVE = "INACTIVE",
 }
@@ -46,6 +47,16 @@ export class User {
 
   @Column({ length: 20, default: "ACTIVE" })
   status: UserStatus;
+
+  @Column({ name: "must_change_password", default: false })
+  mustChangePassword: boolean;
+
+  @Column({
+    name: "temporary_password_expires_at",
+    type: "timestamptz",
+    nullable: true,
+  })
+  temporaryPasswordExpiresAt: Date | null;
 
   @Column({ name: "avatar_url", type: "varchar", nullable: true })
   avatarUrl: string | null;

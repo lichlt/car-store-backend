@@ -14,6 +14,17 @@ import { User } from "../../users/entities/user.entity";
 @Entity("login_otp_tokens")
 @Index(["userId", "usedAt", "expiresAt"])
 export class LoginOtpToken {
+  @Column({ type: "varchar", default: "LOGIN" })
+  purpose: "CHANGE_PASSWORD" | "FIRST_LOGIN" | "LOGIN";
+
+  @Column({
+    name: "pending_password_hash",
+    type: "varchar",
+    nullable: true,
+    select: false,
+  })
+  pendingPasswordHash: string | null;
+
   @PrimaryGeneratedColumn("uuid")
   id: string;
 
