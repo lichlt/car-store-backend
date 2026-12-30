@@ -110,7 +110,7 @@
     "/api/login": {
       "post": {
         "operationId": "AuthController_login",
-        "summary": "Step 1 – validate credentials and send OTP to email",
+        "summary": "Step 1 – validate credentials and return the next login step",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -163,7 +163,7 @@
     "/api/auth/login": {
       "post": {
         "operationId": "AuthController_login_api_auth_login",
-        "summary": "Step 1 – validate credentials and send OTP to email",
+        "summary": "Step 1 – validate credentials and return the next login step",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -171,6 +171,58 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/LoginDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/LoginChallengeDto"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "API error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/auth/first-login/change-password": {
+      "post": {
+        "operationId": "AuthController_firstLoginPassword",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FirstLoginPasswordDto"
               }
             }
           }
@@ -1393,6 +1445,142 @@
         ]
       }
     },
+    "/api/audit": {
+      "get": {
+        "operationId": "AuditController_findAll",
+        "summary": "List system audit activity logs with pagination and filters",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "description": "Page number (1-based)",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Number of items per page (max 100)",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "module",
+            "required": false,
+            "in": "query",
+            "description": "Filter by module",
+            "schema": {
+              "example": "leads",
+              "type": "string"
+            }
+          },
+          {
+            "name": "action",
+            "required": false,
+            "in": "query",
+            "description": "Filter by action",
+            "schema": {
+              "example": "UPDATE",
+              "type": "string"
+            }
+          },
+          {
+            "name": "entityId",
+            "required": false,
+            "in": "query",
+            "description": "Filter by entity UUID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "requestId": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "data",
+                        "meta"
+                      ],
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/ActivityLog"
+                          }
+                        },
+                        "meta": {
+                          "type": "object",
+                          "required": [
+                            "page",
+                            "limit",
+                            "total",
+                            "totalPages"
+                          ],
+                          "properties": {
+                            "page": {
+                              "type": "integer"
+                            },
+                            "limit": {
+                              "type": "integer"
+                            },
+                            "total": {
+                              "type": "integer"
+                            },
+                            "totalPages": {
+                              "type": "integer"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "API error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Audit Logs"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/admins": {
       "get": {
         "operationId": "UsersController_findAll",
@@ -1428,6 +1616,7 @@
             "description": "Filter by account status",
             "schema": {
               "enum": [
+                "PENDING",
                 "ACTIVE",
                 "INACTIVE"
               ],
@@ -1565,6 +1754,45 @@
                 }
               }
             }
+          },
+          "default": {
+            "description": "API error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Admin Users"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/admins/{id}/temporary-password": {
+      "post": {
+        "operationId": "UsersController_temporaryPassword",
+        "summary": "Replace credentials and send a new temporary password by email",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
           },
           "default": {
             "description": "API error",
@@ -1907,142 +2135,6 @@
         },
         "tags": [
           "Admin Users"
-        ],
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
-    "/api/audit": {
-      "get": {
-        "operationId": "AuditController_findAll",
-        "summary": "List system audit activity logs with pagination and filters",
-        "parameters": [
-          {
-            "name": "page",
-            "required": false,
-            "in": "query",
-            "description": "Page number (1-based)",
-            "schema": {
-              "minimum": 1,
-              "default": 1,
-              "type": "number"
-            }
-          },
-          {
-            "name": "limit",
-            "required": false,
-            "in": "query",
-            "description": "Number of items per page (max 100)",
-            "schema": {
-              "minimum": 1,
-              "maximum": 100,
-              "default": 20,
-              "type": "number"
-            }
-          },
-          {
-            "name": "module",
-            "required": false,
-            "in": "query",
-            "description": "Filter by module",
-            "schema": {
-              "example": "leads",
-              "type": "string"
-            }
-          },
-          {
-            "name": "action",
-            "required": false,
-            "in": "query",
-            "description": "Filter by action",
-            "schema": {
-              "example": "UPDATE",
-              "type": "string"
-            }
-          },
-          {
-            "name": "entityId",
-            "required": false,
-            "in": "query",
-            "description": "Filter by entity UUID",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "requestId": {
-                      "type": "string"
-                    },
-                    "data": {
-                      "type": "object",
-                      "required": [
-                        "data",
-                        "meta"
-                      ],
-                      "properties": {
-                        "data": {
-                          "type": "array",
-                          "items": {
-                            "$ref": "#/components/schemas/ActivityLog"
-                          }
-                        },
-                        "meta": {
-                          "type": "object",
-                          "required": [
-                            "page",
-                            "limit",
-                            "total",
-                            "totalPages"
-                          ],
-                          "properties": {
-                            "page": {
-                              "type": "integer"
-                            },
-                            "limit": {
-                              "type": "integer"
-                            },
-                            "total": {
-                              "type": "integer"
-                            },
-                            "totalPages": {
-                              "type": "integer"
-                            }
-                          }
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "API error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "Audit Logs"
         ],
         "security": [
           {
@@ -7510,6 +7602,13 @@
       "LoginChallengeDto": {
         "type": "object",
         "properties": {
+          "nextStep": {
+            "type": "string",
+            "enum": [
+              "CHANGE_PASSWORD",
+              "VERIFY_OTP"
+            ]
+          },
           "challengeId": {
             "type": "string"
           },
@@ -7519,8 +7618,26 @@
           }
         },
         "required": [
+          "nextStep",
           "challengeId",
           "expiresAt"
+        ]
+      },
+      "FirstLoginPasswordDto": {
+        "type": "object",
+        "properties": {
+          "challengeId": {
+            "type": "string",
+            "description": "Challenge ID from the previous /auth/login call"
+          },
+          "newPassword": {
+            "type": "string",
+            "minLength": 8
+          }
+        },
+        "required": [
+          "challengeId",
+          "newPassword"
         ]
       },
       "VerifyOtpDto": {
@@ -7649,9 +7766,18 @@
           "status": {
             "type": "string",
             "enum": [
+              "PENDING",
               "ACTIVE",
               "INACTIVE"
             ]
+          },
+          "mustChangePassword": {
+            "type": "boolean"
+          },
+          "temporaryPasswordExpiresAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
           },
           "avatarUrl": {
             "type": "string",
@@ -7681,6 +7807,8 @@
           "username",
           "fullName",
           "status",
+          "mustChangePassword",
+          "temporaryPasswordExpiresAt",
           "avatarUrl",
           "phone",
           "lastLoginAt",
@@ -7825,159 +7953,6 @@
           "token"
         ]
       },
-      "User": {
-        "type": "object",
-        "properties": {
-          "role": {
-            "$ref": "#/components/schemas/Role"
-          },
-          "id": {
-            "type": "string"
-          },
-          "email": {
-            "type": "string"
-          },
-          "username": {
-            "type": "string"
-          },
-          "fullName": {
-            "type": "string"
-          },
-          "status": {
-            "enum": [
-              "ACTIVE",
-              "INACTIVE"
-            ],
-            "type": "string"
-          },
-          "avatarUrl": {
-            "type": "string",
-            "nullable": true
-          },
-          "phone": {
-            "type": "string",
-            "nullable": true
-          },
-          "lastLoginAt": {
-            "format": "date-time",
-            "type": "string",
-            "nullable": true
-          },
-          "deletedAt": {
-            "format": "date-time",
-            "type": "string",
-            "nullable": true
-          },
-          "createdAt": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "updatedAt": {
-            "format": "date-time",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "email",
-          "username",
-          "fullName",
-          "status",
-          "avatarUrl",
-          "phone",
-          "lastLoginAt",
-          "deletedAt",
-          "createdAt",
-          "updatedAt"
-        ]
-      },
-      "CreateUserDto": {
-        "type": "object",
-        "properties": {
-          "email": {
-            "type": "string",
-            "example": "admin@carstore.vn"
-          },
-          "username": {
-            "type": "string",
-            "minLength": 3,
-            "example": "admin01"
-          },
-          "password": {
-            "type": "string",
-            "minLength": 8,
-            "example": "P@ssw0rd123",
-            "description": "Plain-text password (min 8 chars)"
-          },
-          "fullName": {
-            "type": "string",
-            "example": "Nguyen Van A"
-          },
-          "roleId": {
-            "type": "string",
-            "description": "UUID of the role to assign"
-          },
-          "phone": {
-            "type": "string",
-            "maxLength": 30,
-            "example": "+84912345678"
-          }
-        },
-        "required": [
-          "email",
-          "username",
-          "password",
-          "fullName",
-          "roleId"
-        ]
-      },
-      "UpdateUserDto": {
-        "type": "object",
-        "properties": {
-          "email": {
-            "type": "string",
-            "example": "admin@carstore.vn"
-          },
-          "username": {
-            "type": "string",
-            "minLength": 3,
-            "example": "admin01"
-          },
-          "fullName": {
-            "type": "string",
-            "example": "Nguyen Van A"
-          },
-          "phone": {
-            "type": "string",
-            "maxLength": 30,
-            "example": "+84912345678"
-          },
-          "avatarUrl": {
-            "type": "string",
-            "description": "URL of the user's avatar image"
-          },
-          "status": {
-            "enum": [
-              "ACTIVE",
-              "INACTIVE"
-            ],
-            "type": "string",
-            "description": "Account status"
-          }
-        }
-      },
-      "UpdateRoleDto": {
-        "type": "object",
-        "properties": {
-          "roleId": {
-            "type": "string",
-            "description": "UUID of the new role to assign"
-          }
-        },
-        "required": [
-          "roleId"
-        ]
-      },
       "ActorSnapshot": {
         "type": "object",
         "properties": {
@@ -8042,6 +8017,158 @@
           "diff",
           "requestId",
           "createdAt"
+        ]
+      },
+      "User": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "id": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "PENDING",
+              "ACTIVE",
+              "INACTIVE"
+            ],
+            "type": "string"
+          },
+          "mustChangePassword": {
+            "type": "boolean"
+          },
+          "temporaryPasswordExpiresAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "avatarUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "lastLoginAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "deletedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "username",
+          "fullName",
+          "status",
+          "mustChangePassword",
+          "temporaryPasswordExpiresAt",
+          "avatarUrl",
+          "phone",
+          "lastLoginAt",
+          "deletedAt",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "CreateUserDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "example": "admin@carstore.vn"
+          },
+          "fullName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 150,
+            "pattern": "/\\S/",
+            "example": "Nguyen Van A"
+          },
+          "roleId": {
+            "type": "string",
+            "description": "UUID of the role to assign"
+          },
+          "phone": {
+            "type": "string",
+            "maxLength": 30,
+            "example": "+84912345678"
+          }
+        },
+        "required": [
+          "email",
+          "fullName",
+          "roleId"
+        ]
+      },
+      "UpdateUserDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "example": "admin@carstore.vn"
+          },
+          "fullName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 150,
+            "pattern": "/\\S/",
+            "example": "Nguyen Van A"
+          },
+          "phone": {
+            "type": "string",
+            "maxLength": 30,
+            "example": "+84912345678"
+          },
+          "avatarUrl": {
+            "type": "string",
+            "description": "URL of the user's avatar image"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "INACTIVE"
+            ],
+            "type": "string",
+            "description": "Account status"
+          }
+        }
+      },
+      "UpdateRoleDto": {
+        "type": "object",
+        "properties": {
+          "roleId": {
+            "type": "string",
+            "description": "UUID of the new role to assign"
+          }
+        },
+        "required": [
+          "roleId"
         ]
       },
       "Brand": {
