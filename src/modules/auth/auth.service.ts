@@ -1,3 +1,11 @@
+import {
+  BadRequestException,
+  ServiceUnavailableException,
+} from "@nestjs/common";
+import { EntityManager } from "typeorm";
+import { AuditService } from "../audit/audit.service";
+import { RedisService } from "../redis/redis.service";
+import { LoginChallengeDto } from "./auth.dto";
 import { resolveAdminAuthorization } from "./admin-authorization";
 import {
   Injectable,
@@ -79,15 +87,14 @@ export class AuthService {
     @InjectRepository(User)
     private readonly userRepo: Repository<User>,
 
-    @InjectRepository(LoginOtpToken)
-    private readonly otpTokenRepo: Repository<LoginOtpToken>,
-
     @InjectRepository(PasswordResetToken)
     private readonly pwdResetTokenRepo: Repository<PasswordResetToken>,
 
     private readonly configService: ConfigService,
     private readonly mailService: MailService,
     private readonly molTokenService: MolTokenService,
+    private readonly redis: RedisService,
+    private readonly audit: AuditService,
   ) {}
 
   private getOtpTtlMinutes(): number {
@@ -97,116 +104,223 @@ export class AuthService {
   // ─────────────────────────────────────────────────────────────────────────
   // 1. Request Login OTP
   // ─────────────────────────────────────────────────────────────────────────
-  async requestLoginOtp(
-    email: string,
-    password: string,
-  ): Promise<{ challengeId: string; expiresAt: Date }> {
-    const normalized = normalizeEmail(email);
-
-    const user = await this.userRepo
-      .createQueryBuilder("user")
-      .addSelect("user.passwordHash")
-      .where("user.email = :email", { email: normalized })
-      .andWhere("user.deletedAt IS NULL")
-      .getOne();
-
-    const dummyHash =
-      "$2a$12$e8k8fT9jQ.uT5N5cRkQO5eK8fT9jQ.uT5N5cRkQO5eK8fT9jQ.uT";
-    const hashToCompare = user?.passwordHash ?? dummyHash;
-    const passwordMatch = await bcrypt.compare(password, hashToCompare);
-
-    if (!user || !passwordMatch || user.status !== "ACTIVE") {
-      throw new UnauthorizedException("Invalid email or password");
-    }
-
-    // Invalidate active OTPs for this user
-    await this.otpTokenRepo.update(
-      { userId: user.id, usedAt: IsNull() },
-      { usedAt: new Date() },
-    );
-
-    const otp = generateOtp();
-    const codeHash = hashToken(otp);
-    const ttlMinutes = this.getOtpTtlMinutes();
-    const expiresAt = new Date(Date.now() + ttlMinutes * 60 * 1000);
-
-    const challenge = this.otpTokenRepo.create({
-      userId: user.id,
-      codeHash,
-      expiresAt,
-    });
-    const saved = await this.otpTokenRepo.save(challenge);
-
-    this.mailService
-      .sendLoginOtp(user.email, otp, user.fullName)
-      .catch((err) => {
-        console.error("Failed to send OTP email:", err);
-      });
-
-    return { challengeId: saved.id, expiresAt: saved.expiresAt };
+  private async limit(key: string, max: number) {
+    const client = this.redis.getClient();
+    const bucket =
+      "admin-login:" + hashToken(key) + ":" + Math.floor(Date.now() / 300000);
+    const results = await client
+      .multi()
+      .incr(bucket)
+      .expire(bucket, 300)
+      .exec();
+    if (!results || results.some(([error]) => error))
+      throw new ServiceUnavailableException();
+    if (Number(results[0][1]) > max)
+      throw new HttpException("Too many attempts", 429);
   }
 
-  // ─────────────────────────────────────────────────────────────────────────
-  // 2. Verify Login OTP & Issue MOLToken
-  // ─────────────────────────────────────────────────────────────────────────
+  private async lockedUser(db: EntityManager, id: string) {
+    const user = await db
+      .createQueryBuilder(User, "u")
+      .addSelect("u.passwordHash")
+      .where("u.id = :id AND u.deletedAt IS NULL", { id })
+      .setLock("pessimistic_write")
+      .getOne();
+    if (
+      !user ||
+      !(
+        (user.status === UserStatus.ACTIVE && !user.mustChangePassword) ||
+        (user.status === UserStatus.PENDING &&
+          user.mustChangePassword &&
+          user.temporaryPasswordExpiresAt &&
+          user.temporaryPasswordExpiresAt > new Date())
+      )
+    )
+      throw new UnauthorizedException("Invalid or expired credentials");
+    return user;
+  }
+
+  private async challenge(
+    db: EntityManager,
+    id: string,
+    changePassword = false,
+  ) {
+    const ref = await db.findOneBy(LoginOtpToken, { id, usedAt: IsNull() });
+    if (!ref) throw new UnauthorizedException("Invalid or expired challenge");
+    const user = await this.lockedUser(db, ref.userId);
+    // Re-read after locking the account so a concurrent login, reset or verification wins only once.
+    const token = await db
+      .createQueryBuilder(LoginOtpToken, "t")
+      .addSelect("t.pendingPasswordHash")
+      .where("t.id = :id AND t.usedAt IS NULL", { id })
+      .getOne();
+    const expected = changePassword
+      ? "CHANGE_PASSWORD"
+      : user.mustChangePassword
+        ? "FIRST_LOGIN"
+        : "LOGIN";
+    if (
+      !token ||
+      token.expiresAt <= new Date() ||
+      token.attempts >= LOGIN_OTP_MAX_ATTEMPTS ||
+      token.purpose !== expected ||
+      (changePassword && !user.mustChangePassword) ||
+      (expected === "FIRST_LOGIN" && !token.pendingPasswordHash)
+    )
+      throw new UnauthorizedException("Invalid or expired challenge");
+    return { user, token };
+  }
+
+  private async consume(db: EntityManager, userId: string) {
+    await db.update(
+      LoginOtpToken,
+      { userId, usedAt: IsNull() },
+      { usedAt: new Date(), pendingPasswordHash: null },
+    );
+  }
+
+  private async issueChallenge(
+    db: EntityManager,
+    user: User,
+    pendingPasswordHash: string | null = null,
+  ): Promise<LoginChallengeDto> {
+    await this.consume(db, user.id);
+    const purpose = !user.mustChangePassword
+      ? "LOGIN"
+      : pendingPasswordHash
+        ? "FIRST_LOGIN"
+        : "CHANGE_PASSWORD";
+    const otp = purpose === "CHANGE_PASSWORD" ? null : generateOtp();
+    const ttl = otp ? this.getOtpTtlMinutes() : 10;
+    const expiresAt = new Date(
+      Math.min(
+        Date.now() + ttl * 60000,
+        user.temporaryPasswordExpiresAt?.getTime() ?? Infinity,
+      ),
+    );
+    if (expiresAt <= new Date())
+      throw new UnauthorizedException("Expired credentials");
+    const saved = await db.save(LoginOtpToken, {
+      userId: user.id,
+      purpose,
+      pendingPasswordHash,
+      expiresAt,
+      codeHash: hashToken(otp ?? generateSecureToken(32)),
+    });
+    // A failed delivery rolls back the replacement so the previous challenge can retry.
+    if (otp) {
+      try {
+        await this.mailService.sendLoginOtp(user.email, otp, user.fullName);
+      } catch {
+        throw new ServiceUnavailableException("OTP_DELIVERY_FAILED");
+      }
+    }
+    return {
+      nextStep: otp ? "VERIFY_OTP" : "CHANGE_PASSWORD",
+      challengeId: saved.id,
+      expiresAt,
+    };
+  }
+
+  async requestLoginOtp(email: string, password: string) {
+    const normalized = normalizeEmail(email);
+    await this.limit("password:" + normalized, 10);
+    const account = await this.userRepo
+      .createQueryBuilder("u")
+      .addSelect("u.passwordHash")
+      .where("u.email = :email AND u.deletedAt IS NULL", { email: normalized })
+      .getOne();
+    const match = await bcrypt.compare(
+      password,
+      account?.passwordHash ??
+        "$2a$12$e8k8fT9jQ.uT5N5cRkQO5eK8fT9jQ.uT5N5cRkQO5eK8fT9jQ.uT",
+    );
+    if (!account || !match)
+      throw new UnauthorizedException("Invalid email or password");
+    return this.userRepo.manager.transaction(async (db) => {
+      const user = await this.lockedUser(db, account.id);
+      if (
+        account.passwordHash !== user.passwordHash ||
+        user.email !== normalized
+      )
+        throw new UnauthorizedException("Invalid credentials");
+      return this.issueChallenge(db, user);
+    });
+  }
+
+  async firstLoginPassword(id: string, password: string) {
+    return this.userRepo.manager.transaction(async (db) => {
+      const { user } = await this.challenge(db, id, true);
+      await this.limit("change:" + user.id, 5);
+      if (
+        Buffer.byteLength(password) > 72 ||
+        (await bcrypt.compare(password, user.passwordHash))
+      )
+        throw new BadRequestException("INVALID_NEW_PASSWORD");
+      return this.issueChallenge(db, user, await bcrypt.hash(password, 12));
+    });
+  }
+
+  async resendLoginOtp(id: string) {
+    return this.userRepo.manager.transaction(async (db) => {
+      const { user, token } = await this.challenge(db, id);
+      await this.limit("resend:" + user.id, 3);
+      return this.issueChallenge(db, user, token.pendingPasswordHash);
+    });
+  }
+
   async verifyLoginOtp(
     challengeId: string,
     otp: string,
     deviceId: string,
     res?: Response,
   ): Promise<SessionResult> {
-    const now = new Date();
-
-    const otpToken = await this.otpTokenRepo.findOne({
-      where: {
-        id: challengeId,
-        usedAt: IsNull(),
-      },
+    const user = await this.userRepo.manager.transaction(async (db) => {
+      const { user: account, token } = await this.challenge(db, challengeId);
+      if (hashToken(otp) !== token.codeHash) {
+        await db.increment(LoginOtpToken, { id: token.id }, "attempts", 1);
+        if (token.attempts + 1 >= LOGIN_OTP_MAX_ATTEMPTS)
+          await this.consume(db, account.id);
+        return null;
+      }
+      await this.consume(db, account.id);
+      await db.update(User, account.id, {
+        lastLoginAt: new Date(),
+        ...(account.mustChangePassword && {
+          passwordHash: token.pendingPasswordHash!,
+          status: UserStatus.ACTIVE,
+          mustChangePassword: false,
+          temporaryPasswordExpiresAt: null,
+        }),
+      });
+      const active = await db
+        .createQueryBuilder(User, "u")
+        .addSelect("u.tokenVersion")
+        .leftJoinAndSelect("u.role", "role")
+        .leftJoinAndSelect("role.permissions", "permission")
+        .where("u.id = :id", { id: account.id })
+        .getOneOrFail();
+      if (account.mustChangePassword)
+        await this.audit.log(
+          {
+            actor: {
+              id: active.id,
+              email: active.email,
+              fullName: active.fullName,
+              role: active.role.code,
+            },
+            module: "users",
+            entityId: active.id,
+            action: "ACTIVATE",
+            diff: { status: { from: account.status, to: active.status } },
+          },
+          db,
+        );
+      return active;
     });
-
-    if (!otpToken) {
+    // Throw outside the transaction to retain failed attempts.
+    if (!user)
       throw new UnauthorizedException("Login code is invalid or expired");
-    }
-
-    if (otpToken.expiresAt <= now) {
-      throw new UnauthorizedException("Login code is invalid or expired");
-    }
-
-    if (otpToken.attempts >= LOGIN_OTP_MAX_ATTEMPTS) {
-      otpToken.usedAt = now;
-      await this.otpTokenRepo.save(otpToken);
-      throw new HttpException(
-        "Too many invalid login code attempts",
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
-    }
-
-    const codeHash = hashToken(otp);
-    if (codeHash !== otpToken.codeHash) {
-      await this.otpTokenRepo.increment({ id: otpToken.id }, "attempts", 1);
-      throw new UnauthorizedException("Login code is invalid or expired");
-    }
-
-    // Mark challenge as used
-    otpToken.usedAt = now;
-    await this.otpTokenRepo.save(otpToken);
-
-    // Load full user with role and permissions
-    const user = await this.userRepo
-      .createQueryBuilder("user")
-      .leftJoinAndSelect("user.role", "role")
-      .leftJoinAndSelect("role.permissions", "permission")
-      .addSelect("user.tokenVersion")
-      .where("user.id = :id", { id: otpToken.userId })
-      .andWhere("user.deletedAt IS NULL")
-      .getOne();
-
-    if (!user || user.status !== "ACTIVE") {
-      throw new UnauthorizedException("Admin is inactive or no longer exists");
-    }
-
-    // Update lastLoginAt
-    await this.userRepo.update(user.id, { lastLoginAt: now });
 
     const { roleCode, permissions } = resolveAdminAuthorization(user);
 
@@ -232,59 +346,7 @@ export class AuthService {
   }
 
   // ─────────────────────────────────────────────────────────────────────────
-  // 3. Resend Login OTP
-  // ─────────────────────────────────────────────────────────────────────────
-  async resendLoginOtp(
-    challengeId: string,
-  ): Promise<{ challengeId: string; expiresAt: Date }> {
-    const previous = await this.otpTokenRepo.findOne({
-      where: { id: challengeId },
-    });
-
-    if (!previous) {
-      throw new UnauthorizedException("Login code is invalid or expired");
-    }
-
-    const user = await this.userRepo.findOne({
-      where: {
-        id: previous.userId,
-        status: UserStatus.ACTIVE,
-        deletedAt: IsNull(),
-      },
-    });
-
-    if (!user) {
-      throw new UnauthorizedException("Admin is inactive or no longer exists");
-    }
-
-    // Invalidate previous challenge
-    previous.usedAt = new Date();
-    await this.otpTokenRepo.save(previous);
-
-    const otp = generateOtp();
-    const codeHash = hashToken(otp);
-    const ttlMinutes = this.getOtpTtlMinutes();
-    const expiresAt = new Date(Date.now() + ttlMinutes * 60 * 1000);
-
-    const nextChallenge = this.otpTokenRepo.create({
-      userId: user.id,
-      codeHash,
-      expiresAt,
-    });
-    const saved = await this.otpTokenRepo.save(nextChallenge);
-
-    this.mailService
-      .sendLoginOtp(user.email, otp, user.fullName)
-      .catch((err) => {
-        console.error("Failed to resend OTP email:", err);
-      });
-
-    return { challengeId: saved.id, expiresAt: saved.expiresAt };
-  }
-
-  // ─────────────────────────────────────────────────────────────────────────
-  // 4. Revoke Sessions (Logout All)
-  // ─────────────────────────────────────────────────────────────────────────
+  // Revoke sessions
   async revokeAllAdminSessions(userId: string): Promise<void> {
     await Promise.all([
       this.molTokenService.revokeAll("admin", userId),
@@ -311,7 +373,16 @@ export class AuthService {
       throw new UnauthorizedException("Current password is incorrect");
     }
 
-    await this.userRepo.update(user.id, { passwordHash: await bcrypt.hash(newPassword, 10) });
+    const result = await this.userRepo.update(
+      {
+        id: user.id,
+        status: UserStatus.ACTIVE,
+        passwordHash: user.passwordHash,
+      },
+      { passwordHash: await bcrypt.hash(newPassword, 10) },
+    );
+    if (!result.affected)
+      throw new UnauthorizedException("Credentials changed");
     await this.revokeAllAdminSessions(user.id);
   }
 
@@ -392,7 +463,16 @@ export class AuthService {
       );
     }
 
-    await this.userRepo.update(user.id, { passwordHash: await bcrypt.hash(newPassword, 10) });
+    const result = await this.userRepo.update(
+      {
+        id: user.id,
+        status: UserStatus.ACTIVE,
+        passwordHash: user.passwordHash,
+      },
+      { passwordHash: await bcrypt.hash(newPassword, 10) },
+    );
+    if (!result.affected)
+      throw new UnauthorizedException("Credentials changed");
     await this.revokeAllAdminSessions(user.id);
   }
 

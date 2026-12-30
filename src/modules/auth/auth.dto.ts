@@ -122,7 +122,16 @@ export class UpdateProfileDto {
   phone?: string;
 }
 
+export class FirstLoginPasswordDto extends ResendOtpDto {
+  @ApiProperty({ minLength: 8 })
+  @IsString()
+  @MinLength(8)
+  newPassword!: string;
+}
+
 export class LoginChallengeDto {
+  @ApiProperty({ enum: ["CHANGE_PASSWORD", "VERIFY_OTP"] })
+  nextStep: "CHANGE_PASSWORD" | "VERIFY_OTP";
   challengeId: string;
   expiresAt: Date;
 }
@@ -137,7 +146,10 @@ export class AdminSessionDto {
   admin: AdminProfileDto;
   role: string;
 
-  @ApiProperty({ type: "array", items: { $ref: "#/components/schemas/PermissionCode" } })
+  @ApiProperty({
+    type: "array",
+    items: { $ref: "#/components/schemas/PermissionCode" },
+  })
   permissions: PermissionCode[];
 }
 

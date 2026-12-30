@@ -12,10 +12,37 @@ export class MailService {
       host: this.configService.get<string>("SMTP_HOST", "smtp.gmail.com"),
       port: this.configService.get<number>("SMTP_PORT", 587),
       secure: this.configService.get<boolean>("SMTP_SECURE", false),
+      connectionTimeout: 5000,
+      greetingTimeout: 5000,
+      socketTimeout: 10000,
       auth: {
         user: this.configService.get<string>("SMTP_USER"),
         pass: this.configService.get<string>("SMTP_PASS"),
       },
+    });
+  }
+
+  async sendTemporaryPassword(email: string, password: string, expiry: Date) {
+    const url = this.configService.get<string>(
+      "FRONTEND_URL",
+      "http://localhost:3000",
+    );
+    await this.transporter.sendMail({
+      from:
+        this.configService.get<string>("MAIL_FROM") ??
+        this.configService.get<string>(
+          "SMTP_FROM",
+          "CarStore <noreply@carstore.vn>",
+        ),
+      to: email,
+      subject: "[CarStore] Your temporary admin password",
+      text: [
+        `Sign in at ${url.replace(/\/$/, "")}/admin/login with this email address.`,
+        `Temporary password: ${password}`,
+        `Expires: ${expiry.toUTCString()}`,
+        "Choose a new password and verify the code sent to your email to activate your account.",
+        "If you did not expect this email, contact your administrator.",
+      ].join("\n"),
     });
   }
 

@@ -32,9 +32,13 @@ import {
 } from "./auth.service";
 import {
   LoginDto,
-  AdminSessionDto, LoginChallengeDto, MessageDto, UpdatedProfileDto,
+  AdminSessionDto,
+  LoginChallengeDto,
+  MessageDto,
+  UpdatedProfileDto,
   VerifyOtpDto,
   ResendOtpDto,
+  FirstLoginPasswordDto,
   ForgotPasswordDto,
   ResetPasswordDto,
   ChangePasswordDto,
@@ -69,13 +73,22 @@ export class AuthController {
   @Post(["login", "auth/login"])
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
-    summary: "Step 1 – validate credentials and send OTP to email",
+    summary: "Step 1 – validate credentials and return the next login step",
   })
   @ApiAcceptedResponse({ type: LoginChallengeDto })
-  async login(
-    @Body() dto: LoginDto,
-  ): Promise<{ challengeId: string; expiresAt: Date }> {
+  async login(@Body() dto: LoginDto): Promise<LoginChallengeDto> {
     return this.authService.requestLoginOtp(dto.email, dto.password);
+  }
+
+  @Public()
+  @Post("auth/first-login/change-password")
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiAcceptedResponse({ type: LoginChallengeDto })
+  async firstLoginPassword(@Body() dto: FirstLoginPasswordDto) {
+    return this.authService.firstLoginPassword(
+      dto.challengeId,
+      dto.newPassword,
+    );
   }
 
   // ─── Step 2: Submit OTP, receive MOLToken ────────────────────────────────
@@ -215,7 +228,11 @@ export class AuthController {
     @Body() dto: UpdateProfileDto,
   ) {
     const { fullName, avatarUrl, phone } = dto;
-    if (fullName !== undefined || avatarUrl !== undefined || phone !== undefined) {
+    if (
+      fullName !== undefined ||
+      avatarUrl !== undefined ||
+      phone !== undefined
+    ) {
       await this.userRepo.update(user.id, { fullName, avatarUrl, phone });
     }
     const saved = await this.authService.getAdminById(user.id);

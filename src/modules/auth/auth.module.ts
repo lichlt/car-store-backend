@@ -1,3 +1,4 @@
+import { AuditModule } from "../audit/audit.module";
 import { Module, forwardRef } from "@nestjs/common";
 import { TypeOrmModule } from "@nestjs/typeorm";
 
@@ -16,11 +17,12 @@ import { MolAuthGuard } from "../../common/guards/mol-auth.guard";
 
 @Module({
   imports: [
+    AuditModule,
     TypeOrmModule.forFeature([User, Role, LoginOtpToken, PasswordResetToken]),
     forwardRef(() => UsersModule),
   ],
   controllers: [AuthController],
   providers: [AuthService, MailService, MolTokenService, MolAuthGuard],
-  exports: [AuthService, MolTokenService, MolAuthGuard],
+  exports: [MailService, AuthService, MolTokenService, MolAuthGuard],
 })
 export class AuthModule {}
